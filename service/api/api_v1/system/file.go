@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path"
+	"strconv"
 	"strings"
 	"sun-panel/api/api_v1/common/apiData/commonApiStructs"
 	"sun-panel/api/api_v1/common/apiReturn"
@@ -20,9 +21,14 @@ import (
 
 type FileApi struct{}
 
-func (a *FileApi) UploadImg(c *gin.Context) {
+func (a *FileApi) UploadImgOld(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	configUpload := global.Config.GetValueString("base", "source_path")
+
+	// 文件类型
+	fileTypeStr := c.PostForm("type")
+	fileType, _ := strconv.Atoi(fileTypeStr)
+
 	f, err := c.FormFile("imgfile")
 	if err != nil {
 		apiReturn.ErrorByCode(c, 1300)
@@ -37,6 +43,8 @@ func (a *FileApi) UploadImg(c *gin.Context) {
 			".webp",
 			".svg",
 			".ico",
+			".avif",
+			".heic",
 		}
 
 		if !cmn.InArray(agreeExts, fileExt) {
@@ -52,18 +60,53 @@ func (a *FileApi) UploadImg(c *gin.Context) {
 		filepath := fmt.Sprintf("%s%s%s", fildDir, fileName, fileExt)
 		c.SaveUploadedFile(f, filepath)
 
-		// 像数据库添加记录
+		pureFilePath := filepath[len(configUpload):]
+		// 向数据库添加记录
 		mFile := models.File{}
-		mFile.AddFile(userInfo.ID, f.Filename, fileExt, filepath)
+		mFile.AddFile(userInfo.ID, f.Filename, fileExt, pureFilePath, fileType)
 		apiReturn.SuccessData(c, gin.H{
-			"imageUrl": filepath[1:],
+			"imageUrl": global.UPLOAD_ROUTE + pureFilePath,
 		})
 	}
 }
 
+func (a *FileApi) UploadImg(c *gin.Context) {
+	fileInfo, err := base.UploadFileAndSave(c, []string{
+		".png",
+		".jpg",
+		".gif",
+		".jpeg",
+		".webp",
+		".svg",
+		".ico",
+		".avif",
+		".heic",
+	}, 0)
+
+	if err != nil {
+		switch err {
+		case base.ErrUploadExtensionNameNotAllowed:
+			apiReturn.ErrorByCode(c, apiReturn.ErrCodeUnsupportedFileFormat)
+		default:
+			global.Logger.Error(err.Error())
+			apiReturn.ErrorByCode(c, apiReturn.ErrCodeUploadFailed)
+		}
+		return
+	}
+
+	apiReturn.SuccessData(c, gin.H{
+		"imageUrl": global.UPLOAD_ROUTE + fileInfo.Src,
+	})
+}
+
+// 一直未使用有待测试
 func (a *FileApi) UploadFiles(c *gin.Context) {
 	userInfo, _ := base.GetCurrentUserInfo(c)
 	configUpload := global.Config.GetValueString("base", "source_path")
+
+	// 文件类型
+	fileTypeStr := c.PostForm("type")
+	fileType, _ := strconv.Atoi(fileTypeStr)
 
 	form, err := c.MultipartForm()
 	if err != nil {
@@ -86,10 +129,11 @@ func (a *FileApi) UploadFiles(c *gin.Context) {
 			errFiles = append(errFiles, f.Filename)
 		} else {
 			// 成功
-			// 像数据库添加记录
+			pureFilePath := filepath[len(configUpload):]
+			// 向数据库添加记录
 			mFile := models.File{}
-			mFile.AddFile(userInfo.ID, f.Filename, fileExt, filepath)
-			succMap[f.Filename] = filepath[1:]
+			mFile.AddFile(userInfo.ID, f.Filename, fileExt, pureFilePath, fileType)
+			succMap[f.Filename] = global.UPLOAD_ROUTE + pureFilePath
 		}
 	}
 
@@ -110,8 +154,14 @@ func (a *FileApi) GetList(c *gin.Context) {
 
 	data := []map[string]interface{}{}
 	for _, v := range list {
+		// 兼容旧版
+		if len(v.Src) >= 0 && v.Src[0] == '.' {
+			v.Src = v.Src[1:]
+		} else {
+			v.Src = global.UPLOAD_ROUTE + v.Src
+		}
 		data = append(data, map[string]interface{}{
-			"src":        v.Src[1:],
+			"src":        v.Src,
 			"fileName":   v.FileName,
 			"id":         v.ID,
 			"createTime": v.CreatedAt,
@@ -130,7 +180,7 @@ func (a *FileApi) Deletes(c *gin.Context) {
 		return
 	}
 
-	global.Db.Transaction(func(tx *gorm.DB) error {
+	err := global.Db.Transaction(func(tx *gorm.DB) error {
 		files := []models.File{}
 
 		if err := tx.Order("created_at desc").Find(&files, "user_id=? AND id in ?", userInfo.ID, req.Ids).Error; err != nil {
@@ -138,7 +188,27 @@ func (a *FileApi) Deletes(c *gin.Context) {
 		}
 
 		for _, v := range files {
-			os.Remove(v.Src)
+			// 兼容旧版
+			var err error
+			var path = ""
+			if len(v.Src) >= 0 && v.Src[0] == '.' {
+				path = v.Src
+			} else {
+				// 新版的储存方式
+				sourcePath := global.Config.GetValueString("base", "source_path")
+				path = strings.TrimRight(sourcePath, "/") + "/" + strings.TrimLeft(v.Src, "/")
+			}
+
+			// 判断文件是否存在
+			exists := false
+			if exists, err = cmn.PathExists(path); err == nil && exists {
+				err = os.Remove(path)
+			}
+
+			if err != nil {
+				global.Logger.Errorln("delete file ", path, ":", err)
+				return err
+			}
 		}
 
 		if err := tx.Order("created_at desc").Delete(&files, "user_id=? AND id in ?", userInfo.ID, req.Ids).Error; err != nil {
@@ -148,6 +218,10 @@ func (a *FileApi) Deletes(c *gin.Context) {
 		return nil
 	})
 
+	if err != nil {
+		apiReturn.Error(c, err.Error())
+		return
+	}
 	apiReturn.Success(c)
 
 }

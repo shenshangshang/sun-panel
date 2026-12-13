@@ -1,16 +1,19 @@
 <script lang="ts" setup>
+import type { VNodeChild } from 'vue'
 import { h, onMounted, reactive, ref } from 'vue'
-import { NAlert, NButton, NDataTable, NDropdown, NTag, useDialog, useMessage } from 'naive-ui'
+import { NAlert, NButton, NCard, NDataTable, NDropdown, NTag, useDialog, useMessage } from 'naive-ui'
 import type { DataTableColumns, PaginationProps } from 'naive-ui'
 import EditUser from './EditUser/index.vue'
 import { getPublicVisitUser, setPublicVisitUser, deletes as usersDeletes, getList as usersGetList } from '@/api/panel/users'
-import { SvgIcon } from '@/components/common'
-import { useAuthStore } from '@/store'
+import { ProTag, SvgIcon } from '@/components/common'
+import { useAuthStore, useProAuthorizeStore } from '@/store'
 import { t } from '@/locales'
 import { AdminAuthRole } from '@/enums/admin'
 
 const message = useMessage()
 const authStore = useAuthStore()
+const proAuth = useProAuthorizeStore()
+
 const tableIsLoading = ref<boolean>(false)
 const editUserDialogShow = ref<boolean>(false)
 const keyWord = ref<string>()
@@ -28,13 +31,32 @@ const createColumns = ({
       title: t('common.username'),
       key: 'username',
       render(row: User.Info) {
-        let publicVisitHtml = ''
-        if (publicVisitUserId.value && publicVisitUserId.value === row.id)
-          publicVisitHtml = `[${t('adminSettingUsers.pblicText')}]-`
+        const els: VNodeChild = [
+          row.username,
+        ]
 
-        if (row.username === authStore.userInfo?.username)
-          return `${publicVisitHtml}${row.username} (${t('adminSettingUsers.currentUseUsername')})`
-        return publicVisitHtml + row.username
+        // 是否为当前账号
+        if (row.username === authStore.userInfo?.username) {
+          els.push(h(NTag, {
+            type: 'success',
+            size: 'small',
+            style: { marginLeft: '5px' },
+            bordered: false,
+          }, t('adminSettingUsers.currentUseUsername')))
+        }
+
+        // 是否为公共访问账号
+        if (publicVisitUserId.value && publicVisitUserId.value === row.id) {
+          els.push(h(NTag,
+            {
+              type: 'error',
+              size: 'small',
+              style: { marginLeft: '5px' },
+            }
+            , t('adminSettingUsers.pblicText')))
+        }
+
+        return els
       },
     },
     {
@@ -90,6 +112,8 @@ const createColumns = ({
                   setPublicVisitUser(null).then(({ code }) => {
                     if (code === 0)
                       publicVisitUserId.value = null
+                  }).catch((error) => {
+                    message.error(`${t('common.failed')}:${error.msg}`)
                   })
                 }
                 else {
@@ -97,6 +121,8 @@ const createColumns = ({
                   setPublicVisitUser(row.id as number).then(({ code }) => {
                     if (code === 0)
                       publicVisitUserId.value = row.id as number
+                  }).catch((error) => {
+                    message.error(`${t('common.failed')}:${error.msg}`)
                   })
                 }
                 break
@@ -170,6 +196,10 @@ function handlePageChange(page: number) {
 
 // 添加
 function handleAdd() {
+  if (proAuth.isExpired && userList.value && userList.value.length >= 2) {
+    message.warning(t('adminSettingUsers.noProCreateLimitWarning'))
+    return
+  }
   editUserDialogShow.value = true
   editUserUserInfo.value = {}
 }
@@ -189,18 +219,27 @@ async function getList(page: number | null) {
   if (keyWord.value !== '')
     req.keyWord = keyWord.value
 
-  const { data } = await usersGetList<Common.ListResponse<User.Info[]>>(req)
-  pagination.itemCount = data.count
-  if (data.list)
-    userList.value = data.list
-  tableIsLoading.value = false
+  try {
+    const { data } = await usersGetList<Common.ListResponse<User.Info[]>>(req)
+    pagination.itemCount = data.count
+    if (data.list)
+      userList.value = data.list
+    tableIsLoading.value = false
+  }
+  catch (error) {
+    console.error(error)
+  }
 }
 
 async function deletes(ids: number[]) {
-  const { code } = await usersDeletes(ids)
-  if (code === 0) {
+  try {
+    await usersDeletes(ids)
     message.success(t('common.deleteSuccess'))
     getList(null)
+  }
+  catch (error) {
+    const err = error as Common.Response
+    message.error(`${t('common.deleteFail')}:${err.msg}`)
   }
 }
 
@@ -213,26 +252,30 @@ onMounted(() => {
 </script>
 
 <template>
-  <div class="overflow-auto pt-2">
-    <NAlert type="info" :bordered="false">
-      {{ $t('adminSettingUsers.alertText') }}
-    </NAlert>
-    <div class="my-[10px]">
-      <NButton type="primary" size="small" ghost @click="handleAdd">
-        {{ $t('common.add') }}
-      </NButton>
-    </div>
+  <div class="h-full overflow-auto p-2">
+    <NCard style="border-radius:10px" size="small">
+      <NAlert type="info" :bordered="false">
+        {{ $t('adminSettingUsers.alertText') }}
+      </NAlert>
+      <div class="my-[10px] flex items-center">
+        <NButton type="primary" size="small" @click="handleAdd">
+          {{ $t('common.add') }}
+        </NButton>
 
-    <NDataTable
-      :columns="columns"
-      :data="userList"
-      :pagination="pagination"
-      :bordered="false"
-      :loading="tableIsLoading"
-      :remote="true"
+        <ProTag class="mx-2" show-icon :content="t('adminSettingUsers.addUserNoProText')" />
+      </div>
 
-      @update:page="handlePageChange"
-    />
+      <NDataTable
+        :columns="columns"
+        :data="userList"
+        :pagination="pagination"
+        :bordered="false"
+        :loading="tableIsLoading"
+        :remote="true"
+
+        @update:page="handlePageChange"
+      />
+    </NCard>
     <EditUser v-model:visible="editUserDialogShow" :user-info="editUserUserInfo" @done="handelDone" />
   </div>
 </template>

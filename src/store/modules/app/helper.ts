@@ -1,4 +1,5 @@
 import { ss } from '@/utils/storage'
+import loginDefaultBackgroundUrl from '@/assets/loginDefaultBackground.webp'
 
 const LOCAL_NAME = 'appSetting'
 
@@ -7,9 +8,9 @@ export type Theme = 'light' | 'dark' | 'auto'
 export type Language = 'zh-CN' | 'en-US'
 
 export interface AppState {
-  siderCollapsed: boolean
   theme: Theme
   language: Language
+  siteSetting: GlobalSetting.SiteSetting
 }
 
 export function defaultSetting(): AppState {
@@ -18,7 +19,15 @@ export function defaultSetting(): AppState {
   if (lan.includes('zh'))
     language = 'zh-CN'
 
-  return { siderCollapsed: false, theme: 'auto', language }
+  const siteSetting: GlobalSetting.SiteSetting = {
+    title: 'Sun-Panel',
+    favicoUrl: '',
+    loginBackgroundUrl: loginDefaultBackgroundUrl,
+    isEnableLoginCaptcha: false,
+    isDisableItemCardCache: false,
+  }
+
+  return { theme: 'auto', language, siteSetting }
 }
 
 export function getLocalSetting(): AppState {

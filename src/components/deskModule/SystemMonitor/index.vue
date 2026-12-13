@@ -11,7 +11,7 @@ import { PanelPanelConfigStyleEnum } from '@/enums'
 import { SvgIcon } from '@/components/common'
 import { t } from '@/locales'
 
-interface MonitorGroup extends Panel.ItemIconGroup {
+interface MonitorGroup extends Panel.ItemGroupInfo {
   sortStatus?: boolean
   hoverStatus: boolean
   items?: Panel.ItemInfo[]
@@ -34,6 +34,12 @@ const currentRightSelectIndex = ref<number | null>(null)
 const monitorGroup = ref<MonitorGroup>({
   hoverStatus: false,
   sortStatus: false,
+  cardStyle: {
+    style: 0,
+    textColor: '',
+    textInfoHideDescription: false,
+    textIconHideTitle: false,
+  },
 })
 
 const editShowStatus = ref<boolean>(false)
@@ -64,7 +70,7 @@ const cardStyle: CardStyle = {
 
 const monitorDatas = ref<MonitorData[]>([])
 
-function handleClick(index: number, item: MonitorData) {
+function handleEdit(index: number, item: MonitorData) {
   if (!props.allowEdit)
     return
   editShowStatus.value = true
@@ -124,6 +130,10 @@ function handleContextMenu(e: MouseEvent, index: number | null, item: MonitorDat
 function getDropdownMenuOptions() {
   const dropdownMenuOptions = [
     {
+      label: t('common.edit'),
+      key: 'edit',
+    },
+    {
       label: t('common.delete'),
       key: 'delete',
     },
@@ -147,6 +157,11 @@ function handleRightMenuSelect(key: string | number) {
   dropdownShow.value = false
 
   switch (key) {
+    case 'edit':
+      if (currentRightSelectIndex.value !== null) {
+        handleEdit(currentRightSelectIndex.value, monitorDatas.value[currentRightSelectIndex.value])
+      }
+      break
     case 'delete':
       dialog.warning({
         title: t('common.warning'),
@@ -174,7 +189,7 @@ function handleRightMenuSelect(key: string | number) {
   <div class="system-monitor w-full">
     <div
       class="mt-[50px]"
-      :class="monitorGroup.sortStatus ? 'shadow-2xl border shadow-[0_0_30px_10px_rgba(0,0,0,0.3)]  p-[10px] rounded-2xl' : ''"
+      :class="monitorGroup.sortStatus ? 'border shadow-[0_0_30px_10px_rgba(0,0,0,0.3)]  p-[10px] rounded-2xl' : ''"
       @mouseenter="handleSetHoverStatus(true)"
       @mouseleave="handleSetHoverStatus(false)"
     >
@@ -208,7 +223,7 @@ function handleRightMenuSelect(key: string | number) {
           <div
             v-for="item, index in monitorDatas" :key="index"
             :title="item.description"
-            @click="handleClick(index, item)"
+
             @contextmenu="(e) => handleContextMenu(e, index, item)"
           >
             <AppIconSystemMonitor
@@ -234,7 +249,7 @@ function handleRightMenuSelect(key: string | number) {
           <div
             v-for="item, index in monitorDatas" :key="index"
             :title="item.description"
-            @click="handleClick(index, item)"
+
             @contextmenu="(e) => handleContextMenu(e, index, item)"
           >
             <AppIconSystemMonitor

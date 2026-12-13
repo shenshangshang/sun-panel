@@ -6,7 +6,7 @@ REPO=$(
 )
 COMMIT_SHA=$(git rev-parse --short HEAD)
 # VERSION=$(git describe --tags)
-VERSION="v${cut -d '|' -f 2 ./service/assets/version}"
+VERSION="v$(cut -d '|' -f 2 ./service/assets/version)"
 LATEST_TAG=$(git describe --tags --abbrev=0)
 FRONTEND="false"
 BINARY="false"
@@ -69,6 +69,7 @@ _build() {
     outPath="sun-panel_${COMMIT_SHA}_${os}_${arch}"
   fi
   outname="${pathRelease}/${outPath}/sun-panel"
+  go mod tidy
   go build -o "${outname}" --ldflags="-X sun-panel/global.RUNCODE=release" main.go
 
   cd $pathRelease
@@ -91,28 +92,12 @@ buildReleaseLinuxMusl() {
   cd $REPO/service
   ldflags="-X sun-panel/global.RUNCODE=release"
   pathRelease=$REPO/release
-  # 清理.git目录，创建build目录，并下载交叉编译工具
-  # rm -rf .git/
-  # mkdir -p "build"
   muslflags="--extldflags '-static -fpic' $ldflags"
-  BASE="https://musl.nn.ci/"
-  # FILES=(x86_64-linux-musl-cross aarch64-linux-musl-cross mips-linux-musl-cross mips64-linux-musl-cross mips64el-linux-musl-cross mipsel-linux-musl-cross powerpc64le-linux-musl-cross s390x-linux-musl-cross)
-  FILES=(x86_64-linux-musl-cross)
-  for i in "${FILES[@]}"; do
-    url="${BASE}${i}.tgz"
-    curl -L -o "${i}.tgz" "${url}"
-    tar xf "${i}.tgz" --strip-components 1 -C /usr/local
-    rm -f "${i}.tgz"
-  done
-  # OS_ARCHES=(linux-musl-amd64 linux-musl-arm64 linux-musl-mips linux-musl-mips64 linux-musl-mips64le linux-musl-mipsle linux-musl-ppc64le linux-musl-s390x)
-  # CGO_ARGS=(x86_64-linux-musl-gcc aarch64-linux-musl-gcc mips-linux-musl-gcc mips64-linux-musl-gcc mips64el-linux-musl-gcc mipsel-linux-musl-gcc powerpc64le-linux-musl-gcc s390x-linux-musl-gcc)
-
-  # 暂时仅编译amd64
-  OS_ARCHES=(linux-musl-amd64)
-  CGO_ARGS=(x86_64-linux-musl-gcc)
-  
+  OS_ARCHES=(linux-musl-amd64 linux-musl-arm64)
+  CGO_ARGS=(x86_64-linux-musl-gcc aarch64-linux-musl-gcc)
 
   for i in "${!OS_ARCHES[@]}"; do
+    cd $REPO/service
     os_arch=${OS_ARCHES[$i]}
     cgo_cc=${CGO_ARGS[$i]}
     echo building for ${os_arch}
@@ -129,28 +114,36 @@ buildReleaseLinuxMusl() {
       outPath="sun-panel_${COMMIT_SHA}_${GOOS}_musl_${GOARCH}"
     fi
 
-    outname="${pathRelease}/${outPath}/sun-panel"
+    packagePath="${pathRelease}/${outPath}"
 
-    go build -o "${outname}" -ldflags="$muslflags" main.go
-    # go build -o "${outname}" -ldflags="$muslflags" -tags=jsoniter main.go
+    echo "Package Path: ${packagePath}"
+
+    outFileName="${packagePath}/sun-panel"
+
+    go mod tidy
+    go build -o "${outFileName}" -ldflags="$muslflags" main.go
+    # go build -o "${outFileName}" -ldflags="$muslflags" -tags=jsoniter main.go
+
+    # cd $pathRelease
+    # copy front file
+    cp -r "${REPO}/dist" "${packagePath}/web"
+
+    echo "Release ${outPath}"
+
+    mv $outFileName $packagePath/sun-panel
+
+    cd $pathRelease
+    tar -zcvf "${outPath}.tar.gz" $outPath
+    
+    rm -rf "${packagePath}"
   done
 
-  cd $pathRelease
-  # copy front file
-  cp -r "${REPO}/dist" "${pathRelease}/${outPath}/web"
 
-  echo "Release ${outPath}"
-
-  mv $outname $outPath/sun-panel
-  tar -zcvf "${pathRelease}/${outPath}.tar.gz" $outPath
-  
-  rm -rf "${pathRelease}/${outPath}"
 }
 
 release() {
   cd $REPO/service
   ## List of architectures and OS to test coss compilation.
-  SUPPORTED_OSARCH="linux/amd64/gcc linux/arm/arm-linux-gnueabihf-gcc windows/amd64/x86_64-w64-mingw32-gcc linux/arm64/aarch64-linux-gnu-gcc"
 
   echo "Release builds for OS/Arch/CC: ${SUPPORTED_OSARCH}"
   for each_osarch in ${SUPPORTED_OSARCH}; do
@@ -195,6 +188,18 @@ shift $((OPTIND - 1))
 
 if [ "$DEBUG" = "true" ]; then
   debugInfo
+fi
+
+if [ "$RELEASE" = "true" ]; then
+  SUPPORTED_OSARCH="linux/amd64/gcc linux/arm/arm-linux-gnueabihf-gcc windows/amd64/x86_64-w64-mingw32-gcc linux/arm64/aarch64-linux-gnu-gcc"
+  # Only use trusted compilers preinstalled on the build host.
+  for target in $SUPPORTED_OSARCH x86_64-linux-musl-gcc aarch64-linux-musl-gcc; do
+    compiler=${target##*/}
+    if ! type -P "$compiler" >/dev/null; then
+      echo "Missing required preinstalled compiler: $compiler" >&2
+      exit 1
+    fi
+  done
 fi
 
 if [ "$FRONTEND" = "true" ]; then

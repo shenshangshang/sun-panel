@@ -7,10 +7,9 @@ import { useTheme } from '@/hooks/useTheme'
 export const useAppStore = defineStore('app-store', {
   state: (): AppState => getLocalSetting(),
   actions: {
-    setSiderCollapsed(collapsed: boolean) {
-      this.siderCollapsed = collapsed
-      this.recordState()
-    },
+    // setSiderCollapsed(collapsed: boolean) {
+    //   this.recordState()
+    // },
 
     setTheme(theme: Theme) {
       this.theme = theme
@@ -40,11 +39,16 @@ export const useAppStore = defineStore('app-store', {
       //   return darkTheme
     },
 
+    setSiteSetting(SiteSetting: GlobalSetting.SiteSetting) {
+      this.siteSetting = SiteSetting
+      this.recordState()
+    },
+
     recordState() {
       setLocalSetting(this.$state)
     },
 
-    removeToken() {
+    remove() {
       this.$state = defaultSetting()
       removeLocalState()
     },

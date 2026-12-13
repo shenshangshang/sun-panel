@@ -1,7 +1,9 @@
 import type { App } from 'vue'
+
 import type { RouteRecordRaw } from 'vue-router'
-import { createRouter, createWebHashHistory } from 'vue-router'
+import { createRouter, createWebHistory } from 'vue-router'
 import { setupPageGuard } from './permission'
+// import { dockerRouter } from './docker'
 
 const routes: RouteRecordRaw[] = [
   {
@@ -40,11 +42,26 @@ const routes: RouteRecordRaw[] = [
     component: () => import('@/views/exception/test/index.vue'),
   },
 
+  // dockerRouter,
+
+  // {
+  //   path: '/test/demo',
+  //   name: 'test-demo',
+  //   component: () => import('@/views/exception/test/demo.vue'),
+  // },
+
+  {
+    path: '/clear',
+    name: 'clearCache',
+    component: () => import('@/views/clear/index.vue'),
+  },
+
   // adminRouter,
 ]
 
 export const router = createRouter({
-  history: createWebHashHistory(),
+  // history: createWebHashHistory(),// hash 模式
+  history: createWebHistory(), // history 模式
   routes,
   scrollBehavior: () => ({ left: 0, top: 0 }),
 })
