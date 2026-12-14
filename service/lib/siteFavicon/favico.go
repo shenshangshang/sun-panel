@@ -47,7 +47,10 @@ func GetRemoteFileSize(url string) (int64, error) {
 	}
 	defer resp.Body.Close()
 
-	// 检查HTTP响应状态
+	// 不支持 HEAD 时将长度视为未知，交由 GET 校验。
+	if resp.StatusCode == http.StatusMethodNotAllowed || resp.StatusCode == http.StatusNotImplemented {
+		return -1, nil
+	}
 	if resp.StatusCode != http.StatusOK {
 		return 0, fmt.Errorf("HTTP request failed, status code: %d", resp.StatusCode)
 	}
@@ -82,6 +85,19 @@ func DownloadImage(url, savePath string, maxSize int64) (*os.File, error) {
 		return nil, fmt.Errorf("HTTP request failed, status code: %d", response.StatusCode)
 	}
 
+	if response.ContentLength >= 0 && response.ContentLength > maxSize {
+		return nil, fmt.Errorf("文件太大，不下载。大小：%d字节", response.ContentLength)
+	}
+
+	// 不信任 HEAD 或 GET 声明的长度；多读一个字节区分刚好达限和超限。
+	data, err := io.ReadAll(io.LimitReader(response.Body, maxSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > maxSize {
+		return nil, fmt.Errorf("文件太大，不下载。上限：%d字节", maxSize)
+	}
+
 	urlFileName := path.Base(url)
 	fileExt := path.Ext(url)
 	fileName := cmn.Md5(fmt.Sprintf("%s%s", urlFileName, time.Now().String())) + fileExt
@@ -96,7 +112,7 @@ func DownloadImage(url, savePath string, maxSize int64) (*os.File, error) {
 	defer file.Close()
 
 	// 将图片数据写入本地文件
-	_, err = io.Copy(file, response.Body)
+	_, err = file.Write(data)
 	if err != nil {
 		return nil, err
 	}
